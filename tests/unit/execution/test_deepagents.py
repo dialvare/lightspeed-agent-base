@@ -984,6 +984,33 @@ class TestJsonSchemaToPydantic:
         with pytest.raises(pydantic.ValidationError):
             model(components=[{"type": "ota_a", "decision": "WARN"}])
 
+    def test_one_of_rejects_value_matching_several_variants(self) -> None:
+        import pydantic
+
+        from lightspeed_agent_core.providers.deepagents import _json_schema_to_pydantic
+
+        schema = {
+            "type": "object",
+            "properties": {"value": {"oneOf": [{"type": "number"}, {"type": "integer"}]}},
+            "required": ["value"],
+        }
+        model = _json_schema_to_pydantic(schema)
+        assert model(value=1.5).value == 1.5
+        with pytest.raises(pydantic.ValidationError):
+            model(value=3)
+
+    def test_any_of_accepts_value_matching_several_variants(self) -> None:
+        from lightspeed_agent_core.providers.deepagents import _json_schema_to_pydantic
+
+        schema = {
+            "type": "object",
+            "properties": {"value": {"anyOf": [{"type": "number"}, {"type": "integer"}]}},
+            "required": ["value"],
+        }
+        model = _json_schema_to_pydantic(schema)
+        assert model(value=3).value == 3
+        assert model(value=1.5).value == 1.5
+
     def test_enum_field(self) -> None:
         from lightspeed_agent_core.providers.deepagents import _json_schema_to_pydantic
 

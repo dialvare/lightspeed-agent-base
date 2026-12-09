@@ -180,14 +180,40 @@ def _json_schema_to_pydantic(schema: dict[str, Any], name: str = "OutputModel") 
     )
 
 
+def _exactly_one_validator(variant_types: Sequence[Any]) -> Any:
+    """Build a validator that accepts a value only when exactly one variant matches."""
+    from pydantic import TypeAdapter, ValidationError
+
+    adapters = [TypeAdapter(variant) for variant in variant_types]
+
+    def validate(value: Any, _handler: Any) -> Any:
+        matches = []
+        for adapter in adapters:
+            try:
+                matches.append(adapter.validate_python(value))
+            except ValidationError:
+                continue
+        if len(matches) != 1:
+            raise ValueError(f"value must match exactly one 'oneOf' schema, matched {len(matches)}")
+        return matches[0]
+
+    return validate
+
+
 def _resolve_field_type(schema: dict[str, Any], name: str) -> Any:
-    variants = schema.get("oneOf") or schema.get("anyOf")
+    one_of = schema.get("oneOf")
+    variants = one_of or schema.get("anyOf")
     if variants:
         variant_types = tuple(
             _resolve_field_type(variant, f"{name}_option{index}")
             for index, variant in enumerate(variants)
         )
-        return Union[variant_types]  # noqa: UP007
+        union = Union[variant_types]  # type: ignore[valid-type]  # noqa: UP007
+        if one_of:
+            from pydantic import WrapValidator
+
+            return Annotated[union, WrapValidator(_exactly_one_validator(variant_types))]
+        return union
 
     json_type = schema.get("type", "object" if "properties" in schema else "string")
 
